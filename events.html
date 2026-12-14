@@ -46,7 +46,7 @@
 </head>
 <body>
 <main>
-  <a href="./">← Add an event</a>
+  <a href="drop.html">← Add an event</a>
   <h1>My events</h1>
 
   <div id="tlWrap">
@@ -293,7 +293,7 @@
 
   async function load() {
     document.querySelectorAll('.zoom [data-z]').forEach(b => b.classList.toggle('on', b.dataset.z === zoom));
-    if (!token) { drawLegend(); drawTimeline(); $('status').innerHTML = 'No token on this device yet. Add it in Setup on the <a href="./">main page</a>.'; return; }
+    if (!token) { drawLegend(); drawTimeline(); $('status').innerHTML = 'No token on this device yet. Add it in Setup on the <a href="drop.html">main page</a>.'; return; }
     try {
       const [cfg, list] = await Promise.all([
         api(TYPES_PATH, true).then(r => r.json()).catch(() => null),
