@@ -43,7 +43,7 @@
   <p class="sub">Paste a link, some text, or a poster. It goes straight to the inbox.</p>
 
   <div id="zone">
-    <textarea id="text" placeholder="Paste or type here, or drop files…"></textarea>
+    <textarea id="text" autofocus placeholder="Paste or type here, or drop files…"></textarea>
     <div id="files"></div>
   </div>
   <div class="row">
@@ -79,6 +79,8 @@
   const say = (msg, cls = '') => { status.textContent = msg; status.className = cls; };
   const token = () => localStorage.getItem(KEY) || '';
   if (!token()) { $('setup').open = true; say('First, add your token in Setup below.'); }
+  const focusText = () => { if (document.activeElement !== text) text.focus({ preventScroll: true }); };
+  focusText(); addEventListener('pageshow', focusText);
 
   $('saveToken').onclick = () => {
     const t = $('token').value.trim();
