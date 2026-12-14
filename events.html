@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>My events</title>
+<style>
+  :root { --bg:#faf8f5; --fg:#222; --muted:#777; --accent:#e0592a; --card:#fff; --line:#ddd; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161616; --fg:#eee; --muted:#999; --card:#222; --line:#444; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:17px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg);
+         padding: max(16px, env(safe-area-inset-top)) 16px 40px; }
+  main { max-width: 560px; margin: 0 auto; }
+  a { color: var(--accent); }
+  h1 { font-size: 1.5rem; margin: 8px 0 12px; }
+  h2 { font-size: 1rem; color: var(--muted); margin: 24px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
+  .ev { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+  .ev.past { opacity: .55; }
+  .when { font-weight: 600; color: var(--accent); font-size: 15px; }
+  .body { white-space: pre-wrap; word-break: break-word; unicode-bidi: plaintext; text-align: start; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .imgs img { max-width: 100%; border-radius: 10px; margin-top: 8px; display: block; }
+  #status { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <a href="./">← Add an event</a>
+  <h1>My events</h1>
+  <div id="status">Loading…</div>
+  <div id="list"></div>
+</main>
+<script>
+(() => {
+  const REPO = 'IdoRabin/Tonos-HQ', BRANCH = 'main', DIR = 'inbox';
+  const token = localStorage.getItem('tonos-inbox-token') || '';
+  const $ = id => document.getElementById(id);
+  const api = (path, raw) => fetch(`https://api.github.com/repos/${REPO}/contents/${path}?ref=${BRANCH}`, {
+    headers: { 'Authorization': 'Bearer ' + token, 'Accept': raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+  }).then(r => { if (!r.ok) throw new Error('GitHub ' + r.status); return r; });
+
+  const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+  // Best-effort date finder. Returns a Date or null.
+  function findDate(t) {
+    let m;
+    const time = (s) => { const x = /(\d{1,2}):(\d{2})/.exec(s); return x ? [+x[1], +x[2]] : [0, 0]; };
+    if ((m = /(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})(.{0,20})/.exec(t)) && MONTHS.includes(m[2].toLowerCase()))
+      return new Date(+m[3], MONTHS.indexOf(m[2].toLowerCase()), +m[1], ...time(m[4]));
+    if ((m = /([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})(.{0,20})/.exec(t)) && MONTHS.includes(m[1].toLowerCase()))
+      return new Date(+m[3], MONTHS.indexOf(m[1].toLowerCase()), +m[2], ...time(m[4]));
+    if ((m = /(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(t)))
+      return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+    if ((m = /\b(\d{1,2})[./](\d{1,2})[./](\d{2,4})\b(.{0,20})/.exec(t))) {
+      const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
+      return new Date(y, +m[2] - 1, +m[1], ...time(m[4]));   // Israeli day/month order
+    }
+    return null;
+  }
+  function parse(name, txt) {
+    const fm = /^---\n([\s\S]*?)\n---\n?/.exec(txt) || ['', ''];
+    const body = txt.slice(fm[0].length).trim();
+    const added = (/added:\s*(\S+)/.exec(fm[1]) || [])[1];
+    const files = [...fm[1].matchAll(/^\s+-\s+(.+)$/gm)].map(x => x[1].trim());
+    return { name, body, added: added ? new Date(added) : null, files, when: findDate(body) };
+  }
+  const fmt = d => d.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+  function card(e, past) {
+    const div = document.createElement('div'); div.className = 'ev' + (past ? ' past' : '');
+    if (e.when) { const w = document.createElement('div'); w.className = 'when'; w.textContent = fmt(e.when); div.append(w); }
+    const b = document.createElement('div'); b.className = 'body'; b.dir = 'auto';
+    b.innerHTML = (e.body || '(no text)').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+      .replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u.replace(/"/g, '%22')}" target="_blank" rel="noopener">${u}</a>`);
+    div.append(b);
+    if (e.files.length) {
+      const imgs = document.createElement('div'); imgs.className = 'imgs'; div.append(imgs);
+      for (const f of e.files) {
+        if (/\.(png|jpe?g|gif|webp|heic)$/i.test(f)) {
+          api(`${DIR}/${encodeURIComponent(f)}`, true).then(r => r.blob()).then(bl => {
+            const i = document.createElement('img'); i.src = URL.createObjectURL(bl); imgs.append(i);
+          }).catch(() => {});
+        } else { const s = document.createElement('div'); s.className = 'meta'; s.textContent = '📄 ' + f; imgs.append(s); }
+      }
+    }
+    const m = document.createElement('div'); m.className = 'meta';
+    m.textContent = 'Saved ' + (e.added ? fmt(e.added) : e.name); div.append(m);
+    return div;
+  }
+  function section(title, items, past) {
+    if (!items.length) return;
+    const h = document.createElement('h2'); h.textContent = title; $('list').append(h);
+    items.forEach(e => $('list').append(card(e, past)));
+  }
+
+  async function load() {
+    if (!token) { $('status').innerHTML = 'No token on this device yet. Add it in Setup on the <a href="./">main page</a>.'; return; }
+    try {
+      const list = await (await api(DIR)).json();
+      const mds = list.filter(f => f.type === 'file' && f.name.endsWith('.md') && f.name !== 'README.md');
+      const evs = await Promise.all(mds.map(async f => parse(f.name, await (await api(`${DIR}/${encodeURIComponent(f.name)}`, true)).text())));
+      const now = new Date(); now.setHours(0, 0, 0, 0);
+      const byAdded = (a, b) => (b.added || 0) - (a.added || 0);
+      section('Coming up', evs.filter(e => e.when && e.when >= now).sort((a, b) => a.when - b.when));
+      section('No date yet', evs.filter(e => !e.when).sort(byAdded));
+      section('Past', evs.filter(e => e.when && e.when < now).sort((a, b) => b.when - a.when), true);
+      $('status').textContent = evs.length ? '' : 'Nothing saved yet.';
+    } catch (err) { $('status').textContent = 'Could not load: ' + err.message; }
+  }
+  load();
+})();
+</script>
+</body>
+</html>

@@ -33,6 +33,7 @@
   #status.ok { color:var(--ok); } #status.err { color:#c33; }
   details { margin-top: 28px; color: var(--muted); }
   details input { width:100%; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); margin:8px 0; }
+  #events { display:block; margin-top:14px; text-align:center; padding:12px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--fg); text-decoration:none; }
   #log { margin-top: 18px; font-size: 14px; color: var(--muted); padding-left: 18px; }
 </style>
 </head>
@@ -51,6 +52,7 @@
   </div>
   <input id="fileInput" type="file" multiple accept="image/*,application/pdf,text/*" hidden>
   <div id="status"></div>
+  <a id="events" href="events.html">📅 See my events</a>
   <ol id="log"></ol>
 
   <details id="setup">
