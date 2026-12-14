@@ -14,6 +14,8 @@
   main { max-width: 760px; margin: 0 auto; }
   a { color: var(--accent); }
   h1 { font-size: 1.5rem; margin: 8px 0 12px; }
+  .hdr { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  #add { background: var(--accent); color:#fff; text-decoration:none; font-weight:600; padding: 8px 14px; border-radius: 12px; white-space: nowrap; }
   h2 { font-size: 1rem; color: var(--muted); margin: 24px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
   .ev { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; scroll-margin-top: 20px; transition: box-shadow .3s; }
   .ev.past { opacity: .55; }
@@ -46,8 +48,7 @@
 </head>
 <body>
 <main>
-  <a href="drop.html">← Add an event</a>
-  <h1>My events</h1>
+  <header class="hdr"><h1>My events</h1><a id="add" href="drop.html">＋ Add</a></header>
 
   <div id="tlWrap">
     <div id="tl"></div>
