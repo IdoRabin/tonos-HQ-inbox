@@ -6,45 +6,85 @@
 <meta name="robots" content="noindex">
 <title>My events</title>
 <style>
-  :root { --bg:#faf8f5; --fg:#222; --muted:#777; --accent:#e0592a; --card:#fff; --line:#ddd; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#161616; --fg:#eee; --muted:#999; --card:#222; --line:#444; } }
+  :root { --bg:#faf8f5; --fg:#222; --muted:#777; --accent:#e0592a; --card:#fff; --line:#ddd; --tick:#111; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161616; --fg:#eee; --muted:#999; --card:#222; --line:#444; --tick:#eee; } }
   * { box-sizing: border-box; }
   body { margin:0; font:17px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg);
          padding: max(16px, env(safe-area-inset-top)) 16px 40px; }
-  main { max-width: 560px; margin: 0 auto; }
+  main { max-width: 760px; margin: 0 auto; }
   a { color: var(--accent); }
   h1 { font-size: 1.5rem; margin: 8px 0 12px; }
   h2 { font-size: 1rem; color: var(--muted); margin: 24px 0 8px; text-transform: uppercase; letter-spacing: .04em; }
-  .ev { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+  .ev { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; scroll-margin-top: 20px; transition: box-shadow .3s; }
   .ev.past { opacity: .55; }
-  .when { font-weight: 600; color: var(--accent); font-size: 15px; }
+  .ev.flash { box-shadow: 0 0 0 3px var(--accent); opacity: 1; }
+  .top { display:flex; align-items:center; gap:8px; }
+  .when { font-weight: 600; color: var(--accent); font-size: 15px; flex:1; }
+  .ev select { font: inherit; font-size: 14px; border-radius: 8px; border:1px solid var(--line); background: var(--bg); color: var(--fg); padding: 3px 6px; }
   .body { white-space: pre-wrap; word-break: break-word; unicode-bidi: plaintext; text-align: start; }
   .meta { color: var(--muted); font-size: 13px; margin-top: 6px; }
   .imgs img { max-width: 100%; border-radius: 10px; margin-top: 8px; display: block; }
   #status { color: var(--muted); }
+
+  /* timeline */
+  #tlWrap { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 0 4px; margin-bottom: 8px; }
+  #tl { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+  #tl svg { display: block; }
+  #tl text { font-size: 11px; fill: var(--fg); }
+  #tl .minor text { fill: var(--muted); }
+  .marker { cursor: pointer; }
+  .chev { position:absolute; top: 40px; width: 36px; height: 44px; border:0; border-radius: 10px; background: var(--accent); color:#fff; font-size: 24px; line-height: 44px; padding:0; box-shadow: 0 2px 8px rgba(0,0,0,.25); display:none; z-index: 2; }
+  .chev.show { display:block; animation: pulse 1.6s ease-in-out infinite; }
+  #chevL { left: 6px; } #chevR { right: 6px; }
+  @keyframes pulse { 50% { transform: scale(1.08); } }
+  .zoom { display:flex; gap:6px; justify-content:center; margin: 6px 0 4px; flex-wrap: wrap; }
+  .zoom button { font: inherit; font-size: 14px; border-radius: 10px; border:1px solid var(--line); background: var(--bg); color: var(--fg); padding: 6px 12px; }
+  .zoom button.on { background: var(--fg); color: var(--bg); }
+  #legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size: 13px; color: var(--muted); justify-content:center; padding: 4px 8px 0; }
+  #legend span { display:inline-flex; align-items:center; gap:4px; }
 </style>
 </head>
 <body>
 <main>
   <a href="./">← Add an event</a>
   <h1>My events</h1>
+
+  <div id="tlWrap">
+    <div id="tl"></div>
+    <button id="chevL" class="chev" aria-label="Go to today">‹</button>
+    <button id="chevR" class="chev" aria-label="Go to today">›</button>
+    <div class="zoom">
+      <button data-z="days">Days</button><button data-z="weeks">Weeks</button><button data-z="months">Months</button>
+      <button id="today">Today</button>
+    </div>
+    <div id="legend"></div>
+  </div>
+
   <div id="status">Loading…</div>
   <div id="list"></div>
 </main>
 <script>
 (() => {
-  const REPO = 'IdoRabin/Tonos-HQ', BRANCH = 'main', DIR = 'inbox';
+  const REPO = 'IdoRabin/Tonos-HQ', BRANCH = 'main', DIR = 'inbox', TYPES_PATH = 'config/event-types.json';
   const token = localStorage.getItem('tonos-inbox-token') || '';
   const $ = id => document.getElementById(id);
-  const api = (path, raw) => fetch(`https://api.github.com/repos/${REPO}/contents/${path}?ref=${BRANCH}`, {
-    headers: { 'Authorization': 'Bearer ' + token, 'Accept': raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const DAY = 864e5;
+  const H = { 'Authorization': 'Bearer ' + token, 'X-GitHub-Api-Version': '2022-11-28' };
+  const enc = p => p.split('/').map(encodeURIComponent).join('/');
+  const api = (path, raw) => fetch(`https://api.github.com/repos/${REPO}/contents/${enc(path)}?ref=${BRANCH}`, {
+    headers: { ...H, 'Accept': raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' }, cache: 'no-store'
   }).then(r => { if (!r.ok) throw new Error('GitHub ' + r.status); return r; });
 
+  const DEFAULT_TYPES = [{ id: 'unsorted', name: 'Unsorted', shape: 'ring', color: '#888' }];
+  let TYPES = DEFAULT_TYPES, events = [];
+  const typeOf = id => TYPES.find(t => t.id === id) || TYPES.find(t => t.id === 'unsorted') || DEFAULT_TYPES[0];
+
+  // ---------- parsing ----------
   const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
-  // Best-effort date finder. Returns a Date or null.
   function findDate(t) {
     let m;
-    const time = (s) => { const x = /(\d{1,2}):(\d{2})/.exec(s); return x ? [+x[1], +x[2]] : [0, 0]; };
+    const time = s => { const x = /(\d{1,2}):(\d{2})/.exec(s); return x ? [+x[1], +x[2]] : [0, 0]; };
     if ((m = /(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})(.{0,20})/.exec(t)) && MONTHS.includes(m[2].toLowerCase()))
       return new Date(+m[3], MONTHS.indexOf(m[2].toLowerCase()), +m[1], ...time(m[4]));
     if ((m = /([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})(.{0,20})/.exec(t)) && MONTHS.includes(m[1].toLowerCase()))
@@ -53,22 +93,172 @@
       return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
     if ((m = /\b(\d{1,2})[./](\d{1,2})[./](\d{2,4})\b(.{0,20})/.exec(t))) {
       const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
-      return new Date(y, +m[2] - 1, +m[1], ...time(m[4]));   // Israeli day/month order
+      return new Date(y, +m[2] - 1, +m[1], ...time(m[4]));   // day/month order
     }
     return null;
   }
   function parse(name, txt) {
     const fm = /^---\n([\s\S]*?)\n---\n?/.exec(txt) || ['', ''];
     const body = txt.slice(fm[0].length).trim();
-    const added = (/added:\s*(\S+)/.exec(fm[1]) || [])[1];
+    const get = k => (new RegExp('^' + k + ':\\s*(.+)$', 'm').exec(fm[1]) || [])[1];
     const files = [...fm[1].matchAll(/^\s+-\s+(.+)$/gm)].map(x => x[1].trim());
-    return { name, body, added: added ? new Date(added) : null, files, when: findDate(body) };
+    const explicit = get('date');
+    return { name, raw: txt, body, added: get('added') ? new Date(get('added')) : null, type: get('type') || 'unsorted',
+             files, when: explicit ? new Date(explicit) : findDate(body) };
   }
   const fmt = d => d.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+  // ---------- shapes ----------
+  function shape(kind, color, cx, cy, r) {
+    const el = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+    const poly = pts => el('polygon', { points: pts.map(p => p.join(',')).join(' '), fill: color });
+    switch (kind) {
+      case 'square':   return el('rect', { x: cx - r * .85, y: cy - r * .85, width: r * 1.7, height: r * 1.7, rx: 2, fill: color });
+      case 'triangle': return poly([[cx, cy - r], [cx + r, cy + r * .8], [cx - r, cy + r * .8]]);
+      case 'diamond':  return poly([[cx, cy - r * 1.1], [cx + r, cy], [cx, cy + r * 1.1], [cx - r, cy]]);
+      case 'star': {
+        const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r * 1.1; pts.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]); }
+        return poly(pts);
+      }
+      case 'ring':     return el('circle', { cx, cy, r: r * .8, fill: 'none', stroke: color, 'stroke-width': 2.5 });
+      default:         return el('circle', { cx, cy, r: r * .9, fill: color });
+    }
+  }
+  const icon = t => { const s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('width', 14); s.setAttribute('height', 14); s.append(shape(t.shape, t.color, 7, 7, 6)); return s; };
+
+  // ---------- timeline ----------
+  // Visible span (days) across the screen per zoom. Days ≈ one week each way.
+  const ZOOMS = { days: 15, weeks: 60, months: 400 };
+  let zoom = localStorage.getItem('tonos-tl-zoom') || 'days';
+  const tl = $('tl');
+  let start, ppd, todayX = 0; // timeline start date, pixels per day, x of now
+
+  function updateChevrons() {
+    const l = tl.scrollLeft, r = l + tl.clientWidth;
+    $('chevL').classList.toggle('show', todayX < l + 4);
+    $('chevR').classList.toggle('show', todayX > r - 4);
+  }
+  function goToday() { tl.scrollTo({ left: todayX - tl.clientWidth / 2, behavior: 'smooth' }); }
+  tl.addEventListener('scroll', updateChevrons, { passive: true });
+  $('chevL').onclick = $('chevR').onclick = goToday;
+
+  function drawTimeline(centerOn) {
+    const W = tl.clientWidth || 360, HGT = 118, AXIS = 78;
+    ppd = W / ZOOMS[zoom];
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const dated = events.filter(e => e.when);
+    const minD = Math.min(today - 400 * DAY, ...dated.map(e => +e.when - 30 * DAY));
+    const maxD = Math.max(+today + 400 * DAY, ...dated.map(e => +e.when + 30 * DAY));
+    start = new Date(minD); start.setHours(0, 0, 0, 0);
+    const days = Math.ceil((maxD - start) / DAY);
+    const width = Math.round(days * ppd);
+    const X = d => (d - start) / DAY * ppd;
+    const svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('width', width); svg.setAttribute('height', HGT);
+    const add = (tag, attrs, parent = svg, text) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; parent.append(e); return e; };
+
+    add('line', { x1: 0, x2: width, y1: AXIS, y2: AXIS, stroke: 'var(--tick)', 'stroke-width': 1.5 });
+    const minor = add('g', { class: 'minor' });
+    const M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const WD = ['S','M','T','W','T','F','S'];
+    for (let i = 0; i <= days; i++) {
+      const d = new Date(+start + i * DAY + 3 * 36e5); d.setHours(0, 0, 0, 0);
+      const x = X(d), first = d.getDate() === 1, monday = d.getDay() === 1;
+      if (zoom === 'days') {
+        add('line', { x1: x, x2: x, y1: AXIS, y2: AXIS + (first ? 18 : 10), stroke: 'var(--tick)', 'stroke-width': first ? 2 : 1 });
+        add('text', { x: x + ppd / 2, y: AXIS + 22, 'text-anchor': 'middle' }, minor, WD[d.getDay()]);
+        add('text', { x: x + ppd / 2, y: AXIS + 35, 'text-anchor': 'middle' }, svg, d.getDate());
+        if (first) add('text', { x: x + 3, y: 12 }, svg, M[d.getMonth()] + ' ' + d.getFullYear());
+      } else if (zoom === 'weeks') {
+        if (monday || first) add('line', { x1: x, x2: x, y1: AXIS, y2: AXIS + (first ? 18 : 10), stroke: 'var(--tick)', 'stroke-width': first ? 2 : 1 });
+        else add('line', { x1: x, x2: x, y1: AXIS, y2: AXIS + 4, stroke: 'var(--tick)', 'stroke-width': .5 });
+        if (monday) add('text', { x: x + 2, y: AXIS + 30 }, minor, d.getDate());
+        if (first) add('text', { x: x + 3, y: 12 }, svg, M[d.getMonth()] + ' ' + d.getFullYear());
+      } else {
+        if (first) {
+          const jan = d.getMonth() === 0;
+          add('line', { x1: x, x2: x, y1: AXIS, y2: AXIS + (jan ? 22 : 14), stroke: 'var(--tick)', 'stroke-width': jan ? 2.5 : 1.5 });
+          add('text', { x: x + 3, y: AXIS + 30 }, svg, M[d.getMonth()]);
+          if (jan) add('text', { x: x + 3, y: 12 }, svg, d.getFullYear());
+        } else if (monday) add('line', { x1: x, x2: x, y1: AXIS, y2: AXIS + 5, stroke: 'var(--tick)', 'stroke-width': .5 });
+      }
+    }
+    // today line
+    const tx = todayX = X(new Date());
+    add('line', { x1: tx, x2: tx, y1: 16, y2: AXIS + 8, stroke: 'var(--accent)', 'stroke-width': 2 });
+    add('text', { x: tx + 3, y: 26, fill: 'var(--accent)' }, svg, 'now').style.fill = 'var(--accent)';
+
+    // markers, stacked into lanes when they would overlap
+    const R = 8, lanes = [];
+    dated.slice().sort((a, b) => a.when - b.when).forEach(e => {
+      const x = X(e.when);
+      let lane = lanes.findIndex(end => x - end > R * 2.4);
+      if (lane < 0) { lane = lanes.length; lanes.push(-1e9); }
+      lanes[lane] = x;
+      const y = AXIS - 14 - (lane % 3) * 19;
+      const t = typeOf(e.type);
+      const g = add('g', { class: 'marker' });
+      add('line', { x1: x, x2: x, y1: y, y2: AXIS, stroke: t.color, 'stroke-width': 1, 'stroke-dasharray': '2 2' }, g);
+      g.append(shape(t.shape, t.color, x, y, R));
+      add('title', {}, g, fmt(e.when) + '\n' + e.body.split('\n')[0]);
+      add('rect', { x: x - 14, y: y - 14, width: 28, height: 28, fill: 'transparent' }, g);
+      g.addEventListener('click', () => {
+        const c = document.getElementById('ev-' + e.name);
+        if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1500); }
+      });
+    });
+
+    tl.replaceChildren(svg);
+    const c = centerOn || new Date();
+    tl.scrollLeft = X(c) - W / 2;
+    updateChevrons();
+  }
+  const centerDate = () => new Date(+start + (tl.scrollLeft + tl.clientWidth / 2) / ppd * DAY);
+  function setZoom(z) {
+    const c = start ? centerDate() : null;
+    zoom = z; localStorage.setItem('tonos-tl-zoom', z);
+    document.querySelectorAll('.zoom [data-z]').forEach(b => b.classList.toggle('on', b.dataset.z === z));
+    drawTimeline(c);
+  }
+  document.querySelectorAll('.zoom [data-z]').forEach(b => b.onclick = () => setZoom(b.dataset.z));
+  $('today').onclick = goToday;
+  let rw; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => drawTimeline(centerDate()), 200); });
+
+  function drawLegend() {
+    $('legend').replaceChildren(...TYPES.map(t => { const s = document.createElement('span'); s.append(icon(t), t.name); return s; }));
+  }
+
+  // ---------- list ----------
+  async function setType(e, newType, sel) {
+    sel.disabled = true;
+    try {
+      const meta = await (await api(`${DIR}/${e.name}`)).json();
+      let txt = e.raw;
+      if (/^---\n[\s\S]*?\n---/.test(txt)) {
+        txt = /^type:.*$/m.test(txt.split('\n---')[0]) ? txt.replace(/^type:.*$/m, 'type: ' + newType) : txt.replace(/^---\n/, `---\ntype: ${newType}\n`);
+      } else txt = `---\ntype: ${newType}\n---\n\n` + txt;
+      const b = new TextEncoder().encode(txt); let s = ''; for (const c of b) s += String.fromCharCode(c);
+      const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${DIR}/${encodeURIComponent(e.name)}`, {
+        method: 'PUT', headers: { ...H, 'Accept': 'application/vnd.github+json' },
+        body: JSON.stringify({ message: `Inbox: type ${e.name} as ${newType}`, content: btoa(s), sha: meta.sha, branch: BRANCH })
+      });
+      if (!r.ok) throw new Error('GitHub ' + r.status);
+      e.raw = txt; e.type = newType;
+      drawTimeline(centerDate()); render();
+    } catch (err) { sel.value = e.type; $('status').textContent = 'Could not change type: ' + err.message; }
+    sel.disabled = false;
+  }
+
   function card(e, past) {
-    const div = document.createElement('div'); div.className = 'ev' + (past ? ' past' : '');
-    if (e.when) { const w = document.createElement('div'); w.className = 'when'; w.textContent = fmt(e.when); div.append(w); }
+    const div = document.createElement('div'); div.className = 'ev' + (past ? ' past' : ''); div.id = 'ev-' + e.name;
+    const top = document.createElement('div'); top.className = 'top';
+    top.append(icon(typeOf(e.type)));
+    const w = document.createElement('div'); w.className = 'when'; w.textContent = e.when ? fmt(e.when) : 'No date'; top.append(w);
+    const sel = document.createElement('select');
+    TYPES.forEach(t => sel.add(new Option(t.name, t.id)));
+    sel.value = typeOf(e.type).id;
+    sel.onchange = () => setType(e, sel.value, sel);
+    top.append(sel); div.append(top);
     const b = document.createElement('div'); b.className = 'body'; b.dir = 'auto';
     b.innerHTML = (e.body || '(no text)').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
       .replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u.replace(/"/g, '%22')}" target="_blank" rel="noopener">${u}</a>`);
@@ -77,7 +267,7 @@
       const imgs = document.createElement('div'); imgs.className = 'imgs'; div.append(imgs);
       for (const f of e.files) {
         if (/\.(png|jpe?g|gif|webp|heic)$/i.test(f)) {
-          api(`${DIR}/${encodeURIComponent(f)}`, true).then(r => r.blob()).then(bl => {
+          api(`${DIR}/${f}`, true).then(r => r.blob()).then(bl => {
             const i = document.createElement('img'); i.src = URL.createObjectURL(bl); imgs.append(i);
           }).catch(() => {});
         } else { const s = document.createElement('div'); s.className = 'meta'; s.textContent = '📄 ' + f; imgs.append(s); }
@@ -87,25 +277,34 @@
     m.textContent = 'Saved ' + (e.added ? fmt(e.added) : e.name); div.append(m);
     return div;
   }
-  function section(title, items, past) {
-    if (!items.length) return;
-    const h = document.createElement('h2'); h.textContent = title; $('list').append(h);
-    items.forEach(e => $('list').append(card(e, past)));
+  function render() {
+    $('list').replaceChildren();
+    const section = (title, items, past) => {
+      if (!items.length) return;
+      const h = document.createElement('h2'); h.textContent = title; $('list').append(h);
+      items.forEach(e => $('list').append(card(e, past)));
+    };
+    const now = new Date(); now.setHours(0, 0, 0, 0);
+    const byAdded = (a, b) => (b.added || 0) - (a.added || 0);
+    section('Coming up', events.filter(e => e.when && e.when >= now).sort((a, b) => a.when - b.when));
+    section('No date yet', events.filter(e => !e.when).sort(byAdded));
+    section('Past', events.filter(e => e.when && e.when < now).sort((a, b) => b.when - a.when), true);
   }
 
   async function load() {
-    if (!token) { $('status').innerHTML = 'No token on this device yet. Add it in Setup on the <a href="./">main page</a>.'; return; }
+    document.querySelectorAll('.zoom [data-z]').forEach(b => b.classList.toggle('on', b.dataset.z === zoom));
+    if (!token) { drawLegend(); drawTimeline(); $('status').innerHTML = 'No token on this device yet. Add it in Setup on the <a href="./">main page</a>.'; return; }
     try {
-      const list = await (await api(DIR)).json();
+      const [cfg, list] = await Promise.all([
+        api(TYPES_PATH, true).then(r => r.json()).catch(() => null),
+        api(DIR).then(r => r.json())
+      ]);
+      if (cfg && Array.isArray(cfg.types) && cfg.types.length) TYPES = cfg.types;
       const mds = list.filter(f => f.type === 'file' && f.name.endsWith('.md') && f.name !== 'README.md');
-      const evs = await Promise.all(mds.map(async f => parse(f.name, await (await api(`${DIR}/${encodeURIComponent(f.name)}`, true)).text())));
-      const now = new Date(); now.setHours(0, 0, 0, 0);
-      const byAdded = (a, b) => (b.added || 0) - (a.added || 0);
-      section('Coming up', evs.filter(e => e.when && e.when >= now).sort((a, b) => a.when - b.when));
-      section('No date yet', evs.filter(e => !e.when).sort(byAdded));
-      section('Past', evs.filter(e => e.when && e.when < now).sort((a, b) => b.when - a.when), true);
-      $('status').textContent = evs.length ? '' : 'Nothing saved yet.';
-    } catch (err) { $('status').textContent = 'Could not load: ' + err.message; }
+      events = await Promise.all(mds.map(async f => parse(f.name, await (await api(`${DIR}/${f.name}`, true)).text())));
+      drawLegend(); drawTimeline(); render();
+      $('status').textContent = events.length ? '' : 'Nothing saved yet.';
+    } catch (err) { drawLegend(); drawTimeline(); $('status').textContent = 'Could not load: ' + err.message; }
   }
   load();
 })();
