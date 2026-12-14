@@ -133,7 +133,8 @@
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      throw new Error(res.status === 401 ? 'Token rejected. Check Setup.' : res.status === 403 || res.status === 404 ? 'Token can\'t write to the repo. Check its permissions.' : (j.message || 'HTTP ' + res.status));
+      const hint = res.status === 401 ? 'Token rejected or expired.' : res.status === 404 ? 'Token can\'t see Tonos-HQ (check Repository access).' : res.status === 403 ? 'Token can see the repo but can\'t write (check Contents: Read and write).' : '';
+      throw new Error(`${hint} [GitHub ${res.status}: ${j.message || 'no message'}]`.trim());
     }
   }
 
